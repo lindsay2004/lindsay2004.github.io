@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// 1. LA SCÈNE + BROUILLARD (Fog)
+// 1. LA SCÈNE + BROUILLARD 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x111625); // Fond bleu nuit
-// [AJOUT] Brouillard exponentiel assorti à la couleur du fond
+// Brouillard exponentiel assorti à la couleur du fond
 scene.fog = new THREE.FogExp2(0x111625, 0.06);
 
 // 2. LA CAMÉRA
@@ -20,15 +20,12 @@ document.body.appendChild(renderer.domElement);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 
-// 4. LES LUMIÈRES
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+// LUMIÈRES
+const ambientLight = new THREE.AmbientLight(0xffffff, 5);
 scene.add(ambientLight);
 
-const dirLight = new THREE.DirectionalLight(0xffffff, 2);
-dirLight.position.set(5, 10, 7);
-scene.add(dirLight);
 
-// 5. TON OBJET GÉNÉRIQUE TEXTURÉ (décalé à gauche à x = -1.5)
+// OBJET GÉNÉRIQUE TEXTURÉ
 const textureLoader = new THREE.TextureLoader();
 const crateTexture = textureLoader.load('./ma texture.jpg');
 crateTexture.colorSpace = THREE.SRGBColorSpace;
@@ -36,10 +33,10 @@ crateTexture.colorSpace = THREE.SRGBColorSpace;
 const geometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
 const material = new THREE.MeshStandardMaterial({ map: crateTexture });
 const cube = new THREE.Mesh(geometry, material);
-cube.position.set(-1.5, 0, 0); // Décalé à gauche pour laisser de la place au modèle 3D
+cube.position.set(-1.5, 0, 0); 
 scene.add(cube);
 
-// 6. [AJOUT] CHARGEMENT D'UN MODÈLE 3D EXTERNE (.gltf / .glb) à droite (x = 1.5)
+//MODÈLE 3D EXTERNE 
 const gltfLoader = new GLTFLoader();
 let modele3D = null;
 
@@ -76,7 +73,7 @@ const particulesMat = new THREE.PointsMaterial({
 const pluie = new THREE.Points(particulesGeo, particulesMat);
 scene.add(pluie);
 
-// 8. [AJOUT] CAPTEURS SMARTPHONE : DeviceOrientation & DeviceMotion
+//AJOUT des CAPTEURS SMARTPHONE : DeviceOrientation & DeviceMotion
 let modeSmartphone = false;
 let targetRotX = 0;
 let targetRotY = 0;
@@ -110,7 +107,7 @@ function activerEcouteursCapteurs() {
     });
 }
 
-// Gestion du clic sur le bouton (obligatoire sur iOS 13+, direct sur Android)
+// Gestion du clic sur le bouton 
 const btnCapteurs = document.getElementById('btn-capteurs');
 if (btnCapteurs) {
     btnCapteurs.addEventListener('click', () => {
@@ -127,14 +124,7 @@ if (btnCapteurs) {
     });
 }
 
-// Adaptation automatique si on redimensionne la fenêtre
-window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-});
-
-// 9. BOUCLE D'ANIMATION
+// BOUCLE D'ANIMATION
 function animate() {
     if (modeSmartphone) {
         // Les objets suivent l'inclinaison du smartphone
@@ -145,7 +135,7 @@ function animate() {
             modele3D.rotation.y = targetRotY;
         }
     } else {
-        // Sur PC (sans gyroscope), rotation automatique classique
+        // Sur PC, rotation automatique classique
         cube.rotation.x += 0.01;
         cube.rotation.y += 0.01;
         if (modele3D) {
