@@ -5,11 +5,196 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>SkyRadar 3D Pro — Trafic Aérien Photoréaliste</title>
 
-  <!-- MapLibre GL JS v4 (Relief 3D + Caméra libre) -->
-
+  <!-- MapLibre GL JS v4 -->
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
 
-  <!-- Three.js pour le rendu 3D des avions à leur altitude réelle -->
+  <!-- Three.js pour les avions 3D -->
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+  <style>
+    :root {
+      --cyan: #38bdf8;
+      --cyan-glow: rgba(56, 189, 248, 0.45);
+      --amber: #f59e0b;
+      --bg-glass: rgba(8, 13, 26, 0.78);
+      --border-glass: rgba(56, 189, 248, 0.28);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #030712; color: #f8fafc; }
+    #map { width: 100%; height: 100%; }
+
+    #start-overlay {
+      position: fixed; inset: 0; z-index: 999;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.85) 0%, #030712 100%);
+      backdrop-filter: blur(14px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 28px; text-align: center;
+    }
+    .radar-ring {
+      width: 84px; height: 84px; border-radius: 50%;
+      border: 2px solid var(--cyan);
+      box-shadow: 0 0 30px var(--cyan-glow), inset 0 0 20px var(--cyan-glow);
+      display: flex; align-items: center; justify-content: center;
+      margin-bottom: 24px; position: relative;
+      animation: pulse 2.5s infinite ease-in-out;
+    }
+    .radar-ring::after {
+      content: ''; position: absolute; width: 100%; height: 100%; border-radius: 50%;
+      border-top: 2px solid #fff; animation: spin 3s linear infinite;
+    }
+    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    #start-overlay h1 {
+      font-size: 1.75rem; font-weight: 800; letter-spacing: 0.04em;
+      background: linear-gradient(135deg, #ffffff 0%, #38bdf8 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 10px;
+    }
+    #start-overlay p { font-size: 0.92rem; color: #94a3b8; max-width: 340px; margin-bottom: 28px; line-height: 1.5; }
+    #start-btn {
+      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+      color: #fff; border: 1px solid rgba(255,255,255,0.25);
+      padding: 15px 32px; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.03em;
+      border-radius: 14px; cursor: pointer;
+      box-shadow: 0 10px 30px rgba(2, 132, 199, 0.5);
+    }
+
+    #hud-top {
+      position: fixed; top: 14px; left: 14px; right: 14px; z-index: 20;
+      display: flex; justify-content: space-between; align-items: stretch; gap: 10px;
+      pointer-events: none;
+    }
+    .glass-panel {
+      background: var(--bg-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-glass);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+    .hud-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--cyan); font-weight: 700; }
+    .hud-value { font-size: 0.9rem; font-weight: 600; color: #f1f5f9; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .hud-sub { font-size: 0.75rem; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    .counter-box {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      min-width: 78px; text-align: center;
+    }
+    .counter-num { font-size: 1.35rem; font-weight: 800; color: #38bdf8; line-height: 1; }
+    .counter-lbl { font-size: 0.65rem; text-transform: uppercase; color: #cbd5e1; margin-top: 4px; letter-spacing: 0.06em; }
+
+    #compass-bar {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%); z-index: 20;
+      background: rgba(8, 13, 26, 0.7); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.12); border-radius: 20px;
+      padding: 4px 14px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em;
+      color: #e2e8f0; pointer-events: none; font-variant-numeric: tabular-nums;
+    }
+
+    .sky-tag {
+      position: absolute; z-index: 10; pointer-events: auto; cursor: pointer;
+      transform: translate(-50%, -130%);
+      background: rgba(8, 13, 26, 0.85); backdrop-filter: blur(6px);
+      border: 1px solid rgba(56, 189, 248, 0.55); border-left: 3px solid #38bdf8;
+      border-radius: 6px; padding: 4px 8px;
+      color: #f8fafc; font-size: 11px; font-weight: 700; white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.6);
+    }
+    .sky-tag.selected {
+      border-color: var(--amber); border-left-color: var(--amber);
+      background: rgba(30, 20, 10, 0.95); z-index: 15;
+    }
+    .sky-tag span { color: #94a3b8; font-weight: 500; }
+
+    #telemetry-card {
+      position: fixed; bottom: 20px; left: 14px; right: 14px; z-index: 25;
+      display: none; flex-direction: column; gap: 10px;
+    }
+    .tele-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
+    .tele-callsign { font-size: 1.1rem; font-weight: 800; color: var(--amber); letter-spacing: 0.04em; }
+    .tele-close { background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer; padding: 0 4px; }
+    .tele-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .tele-item { background: rgba(255,255,255,0.04); padding: 8px; border-radius: 8px; }
+    .tele-item-lbl { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; }
+    .tele-item-val { font-size: 0.9rem; font-weight: 700; color: #fff; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+    #controls {
+      position: fixed; right: 14px; bottom: 155px; z-index: 20;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .ctrl-btn {
+      background: var(--bg-glass); backdrop-filter: blur(10px);
+      color: #f8fafc; border: 1px solid var(--border-glass);
+      padding: 10px 12px; border-radius: 12px; font-size: 0.78rem; font-weight: 700;
+      cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+    }
+    .ctrl-btn.active { border-color: var(--cyan); color: var(--cyan); }
+  </style>
+</head>
+<body>
+
+  <div id="start-overlay">
+    <div class="radar-ring">
+      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
+        <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
+      </svg>
+    </div>
+    <h1>SKYRADAR 3D PRO</h1>
+    <p>Visualisation satellite 3D avec relief réel et modélisation volumétrique des vols en direct au-dessus de votre position.</p>
+    <button id="start-btn">INITIALISER LE RADAR 3D</button>
+  </div>
+
+  <div id="hud-top">
+    <div class="glass-panel" style="flex:1;">
+      <div class="hud-title">Position & Télémétrie</div>
+      <div class="hud-value" id="gps-coords">Acquisition GPS...</div>
+      <div class="hud-sub" id="sky-status">Scan espace aérien (rayon 70 km)</div>
+    </div>
+    <div class="glass-panel counter-box">
+      <div class="counter-num" id="plane-count">0</div>
+      <div class="counter-lbl">Vols 3D</div>
+    </div>
+  </div>
+
+  <div id="compass-bar">CAP 000° N • PITCH 62°</div>
+
+  <div id="controls">
+    <button id="sensor-btn" class="ctrl-btn active">Boussole : ON</button>
+    <button id="view-btn" class="ctrl-btn">Vue : Sol 3D</button>
+    <button id="recenter-btn" class="ctrl-btn">Centrer</button>
+  </div>
+
+  <div id="telemetry-card" class="glass-panel">
+    <div class="tele-header">
+      <div>
+        <span class="tele-callsign" id="tele-callsign">AFR7702</span>
+        <span style="font-size:0.75rem; color:#94a3b8; margin-left:8px;" id="tele-country">France</span>
+      </div>
+      <button class="tele-close" id="tele-close">✕</button>
+    </div>
+    <div class="tele-grid">
+      <div class="tele-item">
+        <div class="tele-item-lbl">Altitude</div>
+        <div class="tele-item-val" id="tele-alt">1 600 m</div>
+      </div>
+      <div class="tele-item">
+        <div class="tele-item-lbl">Vitesse</div>
+        <div class="tele-item-val" id="tele-speed">684 km/h</div>
+      </div>
+      <div class="tele-item">
+        <div class="tele-item-lbl">Distance</div>
+        <div class="tele-item-val" id="tele-dist">2.4 km</div>
+      </div>
+    </div>
+  </div>
+
+  <div id="labels-layer" style="position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:10;"></div>
+  <div id="map"></div>
+
   <script>
     let userLat = 43.7102;
     let userLon = 7.2620;
@@ -33,7 +218,6 @@
       return dirs[Math.round(deg / 45) % 8];
     }
 
-    // 1. Modèle 3D d'avion haute visibilité + faisceau laser + halo au sol
     function createAircraftMesh(isSelected = false) {
       const group = new THREE.Group();
 
@@ -53,19 +237,16 @@
         emissiveIntensity: 0.25
       });
 
-      // Fuselage
       const fuselageGeo = new THREE.CylinderGeometry(0.22, 0.16, 2.6, 16);
       fuselageGeo.rotateX(Math.PI / 2);
       group.add(new THREE.Mesh(fuselageGeo, bodyMat));
 
-      // Nez
       const noseGeo = new THREE.ConeGeometry(0.22, 0.55, 16);
       noseGeo.rotateX(Math.PI / 2);
       const nose = new THREE.Mesh(noseGeo, bodyMat);
       nose.position.z = 1.55;
       group.add(nose);
 
-      // Ailes en flèche
       const wingShape = new THREE.Shape();
       wingShape.moveTo(0, 0.35);
       wingShape.lineTo(1.8, -0.5);
@@ -81,14 +262,12 @@
       wings.position.y = 0.03;
       group.add(wings);
 
-      // Dérive arrière
       const tailGeo = new THREE.BoxGeometry(0.06, 0.7, 0.45);
       const tail = new THREE.Mesh(tailGeo, new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }));
       tail.position.set(0, 0.35, -1.1);
       tail.rotation.x = -0.35;
       group.add(tail);
 
-      // Feux de navigation
       const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
       portLight.position.set(-1.78, 0.03, -0.62);
       group.add(portLight);
@@ -97,7 +276,6 @@
       stbdLight.position.set(1.78, 0.03, -0.62);
       group.add(stbdLight);
 
-      // Faisceau vertical jusqu'au sol
       const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 1, 8);
       beamGeo.translate(0, -0.5, 0);
       const beamMat = new THREE.MeshBasicMaterial({
@@ -109,7 +287,6 @@
       beam.name = 'altitudeBeam';
       group.add(beam);
 
-      // Anneau cible au sol
       const ringGeo = new THREE.RingGeometry(0.45, 0.75, 24);
       ringGeo.rotateX(-Math.PI / 2);
       const ringMat = new THREE.MeshBasicMaterial({
@@ -125,7 +302,6 @@
       return group;
     }
 
-    // 2. Calque 3D Three.js synchronisé avec animation continue
     const custom3DLayer = {
       id: 'threejs-aircraft-layer',
       type: 'custom',
@@ -153,14 +329,13 @@
 
       render: function (gl, matrix) {
         const now = performance.now();
-        const dt = (now - lastFrameTime) / 1000; // secondes écoulées
+        const dt = (now - lastFrameTime) / 1000;
         lastFrameTime = now;
 
         const m = new THREE.Matrix4().fromArray(matrix);
         this.camera.projectionMatrix = m;
 
         planesData.forEach((plane, icao) => {
-          // Animation continue : fait avancer l'avion selon sa vitesse et son cap
           const speedDegPerSec = (plane.velocity / 111320);
           const rad = (plane.track * Math.PI) / 180;
           plane.lat += Math.cos(rad) * speedDegPerSec * dt;
@@ -184,7 +359,6 @@
 
           mesh.position.set(mercator.x, mercator.y, mercator.z);
 
-          // Échelle agrandie pour voir nettement les avions planer dans le ciel
           const visualScale = scale * 950;
           mesh.scale.set(visualScale, -visualScale, visualScale);
 
@@ -214,7 +388,6 @@
       }
     };
 
-    // 3. Étiquettes HUD projetées exactement sur la position 3D
     function update2DLabels() {
       const container = document.getElementById('labels-layer');
       const activeTags = new Set();
@@ -258,11 +431,9 @@
       document.getElementById('tele-dist').innerText = `${dist.toFixed(1)} km`;
       document.getElementById('telemetry-card').style.display = 'flex';
 
-      // Centre doucement la caméra sur l'avion sélectionné
       map.flyTo({ center: [p.lon, p.lat], zoom: 11.5, pitch: 65 });
     }
 
-    // 4. Carte Satellite 3D + Relief
     function initMap() {
       map = new maplibregl.Map({
         container: 'map',
@@ -295,7 +466,7 @@
           }
         },
         center: [userLon, userLat],
-        zoom: 10.2, // Vue élargie pour voir immédiatement les avions alentour
+        zoom: 10.2,
         pitch: 62,
         bearing: 0,
         maxPitch: 85,
@@ -307,7 +478,6 @@
       });
     }
 
-    // 5. GPS
     function startGPS() {
       if (!navigator.geolocation) return;
       let firstLock = true;
@@ -332,7 +502,6 @@
       );
     }
 
-    // 6. Capteurs Smartphone
     function onDeviceOrientation(e) {
       if (!sensorEnabled || !map) return;
 
@@ -362,7 +531,6 @@
       }
     }
 
-    // 7. Flux temps réel airplanes.live (CORS ouvert) + Fallback proche
     async function fetchAircrafts() {
       const radiusNm = 45;
       const url = `https://api.airplanes.live/v2/point/${userLat.toFixed(4)}/${userLon.toFixed(4)}/${radiusNm}`;
@@ -403,7 +571,6 @@
 
       } catch (err) {
         document.getElementById('sky-status').innerText = "Simulation 3D active (touchez un vol)";
-        // 3 vols placés juste devant toi (à ~2 km) pour une visibilité immédiate
         const demoPlanes = [
           { id: 'DEMO1', callsign: 'AFR7702', dLat: 0.022, dLon: 0.015, alt: 1600, vel: 190, track: 220 },
           { id: 'DEMO2', callsign: 'EZY4518', dLat: 0.018, dLon: -0.020, alt: 2400, vel: 215, track: 130 },
