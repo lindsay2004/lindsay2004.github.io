@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>TD4 - Objets géolocalisés</title>
+    <style>
+        body { margin: 0; background: #aaa; font: 14px Arial, sans-serif; overflow: hidden; }
+        video, canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+        video { object-fit: cover; z-index: 0; }
+        canvas { z-index: 1; pointer-events: none; }
+        #commandes, #info { position: fixed; z-index: 2; background: white; padding: 8px; }
+        #commandes { top: 8px; left: 8px; right: 8px; }
+        #info { bottom: 8px; left: 8px; right: 8px; line-height: 1.5; }
+        button { margin: 3px; padding: 7px; }
+    </style>
+</head>
+<body>
+    <video id="video" autoplay muted playsinline></video>
+    <div id="commandes">
+        <button id="start">Activer caméra, GPS et boussole</button><br>
+        <button onclick="direction(0)">Nord</button>
+        <button onclick="direction(90)">Est</button>
+        <button onclick="direction(180)">Sud</button>
+        <button onclick="direction(270)">Ouest</button>
+        <button onclick="vueEnsemble()">Voir les 4</button>
+        <button onclick="automatique()">Auto</button>
+    </div>
+    <div id="info">
+        <div id="etat">Chargement de Three.js...</div>
+        <div id="gps">GPS : en attente</div>
+        <div id="cap">Cap : en attente</div>
+        <div id="mode">Vue : nord</div>
+        <div id="position">Position 3D : origine</div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+        const info = id => document.getElementById(id);
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+        renderer.setClearColor(0x000000, 0);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        document.body.appendChild(renderer.domElement);
+
+        // Un éclairage simple et quatre cubes aux points cardinaux.
+        scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+        const light = new THREE.DirectionalLight(0xffffff, 2);
+        light.position.set(5, 10, 4);
+        scene.add(light);
+        const distance = 20;
+        function ajouterCube(couleur, x, z) {
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3),
+                new THREE.MeshLambertMaterial({ color: couleur }));
+            cube.position.set(x, 0, z);
+            cube.add(new THREE.LineSegments(new THREE.EdgesGeometry(cube.geometry),
+                new THREE.LineBasicMaterial({ color: 0x333333 })));
+            scene.add(cube);
+        }
+        ajouterCube(0xff0000, 0, -distance); // Nord
+        ajouterCube(0x00ff00, distance, 0);  // Est
+        ajouterCube(0x0000ff, 0, distance);  // Sud
+        ajouterCube(0xffff00, -distance, 0); // Ouest
+
+        const rad = Math.PI / 180;
+        let cap = 0, capCapteur = null, mode = 'auto';
+        let x = 0, z = 0, origine = null;
+        const noms = ['Nord', 'Est', 'Sud', 'Ouest'];
+        const nomDirection = a => noms[Math.round(a / 90) % 4];
+
+        // Vue de test : on reste à l'origine pour vérifier chaque cube.
+        window.direction = function(a) {
+            mode = 'manuel';
+            cap = a;
+        };
+        window.vueEnsemble = function() { mode = 'ensemble'; };
+        window.automatique = function() {
+            mode = 'auto';
+            cap = capCapteur === null ? 0 : capCapteur;
+        };
+
+        // Conversion des coordonnées GPS en mètres dans le repère local.
+        function positionGPS(p) {
+            const { latitude, longitude, accuracy } = p.coords;
+            info('gps').textContent = `Lat : ${latitude.toFixed(6)} | Lon : ${longitude.toFixed(6)} | ±${Math.round(accuracy)} m`;
+            // Ne pas déplacer la scène à partir d'une mesure trop imprécise.
+            if (accuracy > 15) {
+                info('position').textContent = 'GPS imprécis : déplacement 3D suspendu';
+                return;
+            }
+            if (!origine) origine = { latitude, longitude };
+            const nx = 6371000 * (longitude - origine.longitude) * rad * Math.cos(origine.latitude * rad);
+            const nz = -6371000 * (latitude - origine.latitude) * rad;
+            // Ignorer les petites variations GPS lorsque le téléphone est immobile.
+            if (Math.hypot(nx - x, nz - z) > Math.max(3, accuracy)) {
+                x = nx; z = nz;
+            }
+            info('position').textContent = `Position 3D : x = ${x.toFixed(1)} m, z = ${z.toFixed(1)} m`;
+        }
+
+        // Boussole iOS, ou orientation absolue lorsqu'elle existe.
+        function orientation(e) {
+            let a;
+            if (Number.isFinite(e.webkitCompassHeading) && e.webkitCompassHeading >= 0) {
+                a = e.webkitCompassHeading;
+            } else if ((e.absolute || e.type === 'deviceorientationabsolute') && Number.isFinite(e.alpha)) {
+                a = 360 - e.alpha;
+            } else {
+                return;
+            }
+            capCapteur = (a % 360 + 360) % 360;
+            info('cap').textContent = `Cap : ${capCapteur.toFixed(0)}° (${nomDirection(capCapteur)})`;
+            if (mode === 'auto') cap = capCapteur;
+        }
+
+        info('start').onclick = async function() {
+            const bouton = this;
+            bouton.disabled = true;
+            // Sur iPhone, demander la permission avant tout autre await.
+            if (window.DeviceOrientationEvent) {
+                const ecouter = () => {
+                    window.addEventListener('deviceorientation', orientation);
+                    window.addEventListener('deviceorientationabsolute', orientation);
+                };
+                if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+                    DeviceOrientationEvent.requestPermission().then(r => {
+                        if (r === 'granted') ecouter();
+                        else info('cap').textContent = 'Boussole refusée : utiliser les boutons';
+                    }).catch(() => info('cap').textContent = 'Boussole inaccessible : utiliser les boutons');
+                } else ecouter();
+            } else info('cap').textContent = 'Boussole indisponible : utiliser les boutons';
+            if (navigator.geolocation) navigator.geolocation.watchPosition(positionGPS,
+                e => info('gps').textContent = 'GPS : ' + e.message,
+                { enableHighAccuracy: true, maximumAge: 0 });
+            try {
+                const video = info('video');
+                video.srcObject = await navigator.mediaDevices.getUserMedia({video: {facingMode: {ideal: 'environment'}}, audio: false});
+                await video.play();
+                info('etat').textContent = 'Caméra active — tenir le téléphone verticalement';
+            } catch (e) {
+                info('etat').textContent = 'Caméra inaccessible : vérifier HTTPS et les autorisations';
+            }
+        };
+
+        // Champ horizontal de 100° : aucun angle mort entre deux cubes
+        // lorsque l'utilisateur reste à l'origine, même en mode portrait.
+        function resize() {
+            camera.aspect = innerWidth / innerHeight;
+            camera.fov = 2 * Math.atan(Math.tan(50 * rad) / camera.aspect) / rad;
+            camera.updateProjectionMatrix();
+            renderer.setSize(innerWidth, innerHeight);
+        }
+        resize();
+        window.addEventListener('resize', resize);
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (mode === 'ensemble') {
+                // Vue de dessus : les quatre cubes sont visibles ensemble.
+                camera.position.set(0, 65, 0);
+                camera.rotation.set(-Math.PI / 2, 0, 0);
+                info('mode').textContent = 'Vue de dessus — test des quatre cubes';
+            } else {
+                camera.position.set(mode === 'auto' ? x : 0, 0, mode === 'auto' ? z : 0);
+                camera.rotation.set(0, -cap * rad, 0);
+                info('mode').textContent = `${mode === 'auto' ? 'Auto' : 'Test manuel'} : ${nomDirection(cap)} (${Math.round(cap)}°)`;
+            }
+            renderer.render(scene, camera);
+        }
+        info('etat').textContent = 'Three.js prêt — cube rouge visible avant activation';
+        animate();
+    </script>
+</body>
+</html>
