@@ -566,29 +566,35 @@
       }
     }
 
-    // 7. Flux temps réel OpenSky Network
+   // 7. Flux temps réel adsb.lol (sans clé API ni blocage) + fallback démo
     async function fetchAircrafts() {
-      const delta = 0.7; // ~75 km autour de l'utilisateur
-      const url = `https://opensky-network.org/api/states/all?lamin=${(userLat-delta).toFixed(3)}&lomin=${(userLon-delta).toFixed(3)}&lamax=${(userLat+delta).toFixed(3)}&lomax=${(userLon+delta).toFixed(3)}`;
+      const radiusNm = 45; // ~83 km autour de l'utilisateur
+      const url = `https://api.adsb.lol/v2/point/${userLat.toFixed(4)}/${userLon.toFixed(4)}/${radiusNm}`;
 
       try {
         const response = await fetch(url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        const states = data.states || [];
+        const aircraftList = data.ac || [];
 
         const currentIds = new Set();
-        states.forEach((s) => {
-          if (s[5] === null || s[6] === null || s[8]) return; // Ignore les avions au sol
-          const icao = s[0];
+        aircraftList.forEach((ac) => {
+          if (ac.lat === undefined || ac.lon === undefined || ac.alt_baro === "ground") return;
+          const icao = ac.hex;
           currentIds.add(icao);
+
+          // Conversion pieds -> mètres et nœuds -> m/s
+          const altMeters = typeof ac.alt_baro === "number" ? ac.alt_baro * 0.3048 : 1500;
+          const speedMs = typeof ac.gs === "number" ? ac.gs * 0.514444 : 200;
+
           planesData.set(icao, {
-            callsign: (s[1] || icao).trim(),
-            country: s[2],
-            lon: s[5],
-            lat: s[6],
-            alt: s[7] || 1500,
-            velocity: s[9] || 200,
-            track: s[10] || 0
+            callsign: (ac.flight || ac.r || icao).trim(),
+            country: ac.t || "Aéronef ADS-B",
+            lon: ac.lon,
+            lat: ac.lat,
+            alt: Math.max(altMeters, 200),
+            velocity: speedMs,
+            track: ac.track || 0
           });
         });
 
@@ -597,12 +603,32 @@
         });
 
         document.getElementById('plane-count').innerText = planesData.size;
+        document.getElementById('sky-status').innerText = `Flux ADS-B actif (${planesData.size} vols)`;
         if (selectedIcao && planesData.has(selectedIcao)) selectPlane(selectedIcao);
+
       } catch (err) {
-        document.getElementById('sky-status').innerText = "Actualisation radar en cours...";
+        console.warn("Bascule mode simulation :", err);
+        document.getElementById('sky-status').innerText = "Mode simulation actif (hors-ligne)";
+        // Fallback garanti si réseau bloqué : 3 vols simulés autour de l'utilisateur
+        const demoPlanes = [
+          { id: 'DEMO1', callsign: 'AFR7702', dLat: 0.08, dLon: 0.06, alt: 3200, vel: 210, track: 225 },
+          { id: 'DEMO2', callsign: 'EZY4518', dLat: -0.05, dLon: 0.09, alt: 5400, vel: 235, track: 310 },
+          { id: 'DEMO3', callsign: 'RYR8821', dLat: 0.04, dLon: -0.08, alt: 8900, vel: 250, track: 115 }
+        ];
+        demoPlanes.forEach((d) => {
+          planesData.set(d.id, {
+            callsign: d.callsign,
+            country: 'Simulation Trafic',
+            lat: userLat + d.dLat,
+            lon: userLon + d.dLon,
+            alt: d.alt,
+            velocity: d.vel,
+            track: d.track
+          });
+        });
+        document.getElementById('plane-count').innerText = planesData.size;
       }
     }
-
     // Lancement
     initMap();
 
