@@ -3,68 +3,67 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SkyRadar 3D Pro — Trafic Aérien Photoréaliste</title>
+  <title>SolarTracker 3D — Optimiseur Solaire & Lumière</title>
 
   <!-- MapLibre GL JS v4 -->
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
 
-  <!-- Three.js pour les avions 3D -->
+  <!-- Three.js pour le dôme et l'arc solaire 3D -->
   <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+
+  <!-- SunCalc pour les calculs astronomiques exacts hors-ligne -->
+  <script src="https://unpkg.com/suncalc@1.9.0/suncalc.js"></script>
 
   <style>
     :root {
-      --cyan: #38bdf8;
-      --cyan-glow: rgba(56, 189, 248, 0.45);
+      --gold: #fbbf24;
       --amber: #f59e0b;
-      --bg-glass: rgba(8, 13, 26, 0.78);
-      --border-glass: rgba(56, 189, 248, 0.28);
+      --cyan: #38bdf8;
+      --bg-glass: rgba(10, 15, 28, 0.82);
+      --border-glass: rgba(251, 191, 36, 0.32);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', system-ui, -apple-system, sans-serif; }
-    body, html { width: 100%; height: 100%; overflow: hidden; background: #030712; color: #f8fafc; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #050811; color: #f8fafc; }
     #map { width: 100%; height: 100%; }
 
+    /* Écran de démarrage */
     #start-overlay {
       position: fixed; inset: 0; z-index: 999;
-      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.85) 0%, #030712 100%);
+      background: radial-gradient(circle at center, rgba(30, 27, 20, 0.9) 0%, #050811 100%);
       backdrop-filter: blur(14px);
       display: flex; flex-direction: column; align-items: center; justify-content: center;
       padding: 28px; text-align: center;
     }
-    .radar-ring {
-      width: 84px; height: 84px; border-radius: 50%;
-      border: 2px solid var(--cyan);
-      box-shadow: 0 0 30px var(--cyan-glow), inset 0 0 20px var(--cyan-glow);
-      display: flex; align-items: center; justify-content: center;
-      margin-bottom: 24px; position: relative;
-      animation: pulse 2.5s infinite ease-in-out;
+    .sun-orb {
+      width: 82px; height: 82px; border-radius: 50%;
+      background: radial-gradient(circle, #fef08a 0%, #f59e0b 65%, rgba(245, 158, 11, 0) 100%);
+      box-shadow: 0 0 45px rgba(251, 191, 36, 0.75);
+      margin-bottom: 24px;
+      animation: breathe 3s infinite ease-in-out;
     }
-    .radar-ring::after {
-      content: ''; position: absolute; width: 100%; height: 100%; border-radius: 50%;
-      border-top: 2px solid #fff; animation: spin 3s linear infinite;
-    }
-    @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.1); } }
 
     #start-overlay h1 {
-      font-size: 1.75rem; font-weight: 800; letter-spacing: 0.04em;
-      background: linear-gradient(135deg, #ffffff 0%, #38bdf8 100%);
+      font-size: 1.75rem; font-weight: 800; letter-spacing: 0.03em;
+      background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%);
       -webkit-background-clip: text; -webkit-text-fill-color: transparent;
       margin-bottom: 10px;
     }
-    #start-overlay p { font-size: 0.92rem; color: #94a3b8; max-width: 340px; margin-bottom: 28px; line-height: 1.5; }
+    #start-overlay p { font-size: 0.92rem; color: #cbd5e1; max-width: 340px; margin-bottom: 28px; line-height: 1.5; }
     #start-btn {
-      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
-      color: #fff; border: 1px solid rgba(255,255,255,0.25);
-      padding: 15px 32px; font-size: 0.95rem; font-weight: 700; letter-spacing: 0.03em;
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #090d16; border: none;
+      padding: 15px 32px; font-size: 0.95rem; font-weight: 800; letter-spacing: 0.03em;
       border-radius: 14px; cursor: pointer;
-      box-shadow: 0 10px 30px rgba(2, 132, 199, 0.5);
+      box-shadow: 0 10px 30px rgba(245, 158, 11, 0.45);
     }
 
+    /* HUD Supérieur */
     #hud-top {
       position: fixed; top: 14px; left: 14px; right: 14px; z-index: 20;
-      display: flex; justify-content: space-between; align-items: stretch; gap: 10px;
+      display: flex; justify-content: space-between; gap: 10px;
       pointer-events: none;
     }
     .glass-panel {
@@ -76,234 +75,220 @@
       padding: 10px 14px;
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     }
-    .hud-title { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--cyan); font-weight: 700; }
-    .hud-value { font-size: 0.9rem; font-weight: 600; color: #f1f5f9; margin-top: 2px; font-variant-numeric: tabular-nums; }
-    .hud-sub { font-size: 0.75rem; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .hud-title { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--gold); font-weight: 700; }
+    .hud-value { font-size: 0.88rem; font-weight: 700; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .hud-sub { font-size: 0.74rem; color: #94a3b8; margin-top: 2px; font-variant-numeric: tabular-nums; }
 
-    .counter-box {
+    .solar-badge {
       display: flex; flex-direction: column; align-items: center; justify-content: center;
-      min-width: 78px; text-align: center;
+      min-width: 84px; text-align: center;
     }
-    .counter-num { font-size: 1.35rem; font-weight: 800; color: #38bdf8; line-height: 1; }
-    .counter-lbl { font-size: 0.65rem; text-transform: uppercase; color: #cbd5e1; margin-top: 4px; letter-spacing: 0.06em; }
+    .solar-elev { font-size: 1.25rem; font-weight: 800; color: var(--gold); line-height: 1; }
+    .solar-lbl { font-size: 0.62rem; text-transform: uppercase; color: #cbd5e1; margin-top: 4px; letter-spacing: 0.06em; }
 
+    /* Bandeau Cap */
     #compass-bar {
       position: fixed; top: 82px; left: 50%; transform: translateX(-50%); z-index: 20;
-      background: rgba(8, 13, 26, 0.7); backdrop-filter: blur(8px);
+      background: rgba(10, 15, 28, 0.75); backdrop-filter: blur(8px);
       border: 1px solid rgba(255,255,255,0.12); border-radius: 20px;
-      padding: 4px 14px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em;
+      padding: 4px 14px; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em;
       color: #e2e8f0; pointer-events: none; font-variant-numeric: tabular-nums;
     }
 
-    .sky-tag {
-      position: absolute; z-index: 10; pointer-events: auto; cursor: pointer;
-      transform: translate(-50%, -130%);
-      background: rgba(8, 13, 26, 0.85); backdrop-filter: blur(6px);
-      border: 1px solid rgba(56, 189, 248, 0.55); border-left: 3px solid #38bdf8;
-      border-radius: 6px; padding: 4px 8px;
-      color: #f8fafc; font-size: 11px; font-weight: 700; white-space: nowrap;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.6);
-    }
-    .sky-tag.selected {
-      border-color: var(--amber); border-left-color: var(--amber);
-      background: rgba(30, 20, 10, 0.95); z-index: 15;
-    }
-    .sky-tag span { color: #94a3b8; font-weight: 500; }
-
-    #telemetry-card {
-      position: fixed; bottom: 20px; left: 14px; right: 14px; z-index: 25;
-      display: none; flex-direction: column; gap: 10px;
-    }
-    .tele-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 8px; }
-    .tele-callsign { font-size: 1.1rem; font-weight: 800; color: var(--amber); letter-spacing: 0.04em; }
-    .tele-close { background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer; padding: 0 4px; }
-    .tele-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-    .tele-item { background: rgba(255,255,255,0.04); padding: 8px; border-radius: 8px; }
-    .tele-item-lbl { font-size: 0.65rem; color: #94a3b8; text-transform: uppercase; }
-    .tele-item-val { font-size: 0.9rem; font-weight: 700; color: #fff; margin-top: 2px; font-variant-numeric: tabular-nums; }
-
+    /* Boutons latéraux */
     #controls {
-      position: fixed; right: 14px; bottom: 155px; z-index: 20;
+      position: fixed; right: 14px; top: 120px; z-index: 20;
       display: flex; flex-direction: column; gap: 8px;
     }
     .ctrl-btn {
       background: var(--bg-glass); backdrop-filter: blur(10px);
-      color: #f8fafc; border: 1px solid var(--border-glass);
-      padding: 10px 12px; border-radius: 12px; font-size: 0.78rem; font-weight: 700;
+      color: #f8fafc; border: 1px solid rgba(255,255,255,0.16);
+      padding: 9px 12px; border-radius: 12px; font-size: 0.75rem; font-weight: 700;
       cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
     }
-    .ctrl-btn.active { border-color: var(--cyan); color: var(--cyan); }
+    .ctrl-btn.active { border-color: var(--gold); color: var(--gold); }
+
+    /* Panneau de contrôle temporel en bas */
+    #time-panel {
+      position: fixed; bottom: 18px; left: 14px; right: 14px; z-index: 25;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .time-header { display: flex; justify-content: space-between; align-items: center; }
+    .time-display { font-size: 1.25rem; font-weight: 800; color: var(--gold); font-variant-numeric: tabular-nums; }
+    .season-group { display: flex; gap: 6px; }
+    .season-btn {
+      background: rgba(255,255,255,0.06); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.14);
+      padding: 5px 9px; border-radius: 8px; font-size: 0.72rem; font-weight: 700; cursor: pointer;
+    }
+    .season-btn.active { background: var(--amber); color: #090d16; border-color: var(--amber); }
+
+    input[type="range"] {
+      -webkit-appearance: none; width: 100%; height: 6px; border-radius: 4px;
+      background: linear-gradient(90deg, #1e293b 0%, #f59e0b 50%, #1e293b 100%);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%;
+      background: #fef08a; border: 3px solid #f59e0b; cursor: pointer;
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.9);
+    }
+    .sun-times-row {
+      display: flex; justify-content: space-between; font-size: 0.72rem; color: #94a3b8;
+      font-variant-numeric: tabular-nums;
+    }
   </style>
 </head>
 <body>
 
+  <!-- Écran d'accueil -->
   <div id="start-overlay">
-    <div class="radar-ring">
-      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2">
-        <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>
-      </svg>
-    </div>
-    <h1>SKYRADAR 3D PRO</h1>
-    <p>Visualisation satellite 3D avec relief réel et modélisation volumétrique des vols en direct au-dessus de votre position.</p>
-    <button id="start-btn">INITIALISER LE RADAR 3D</button>
+    <div class="sun-orb"></div>
+    <h1>SOLARTRACKER 3D</h1>
+    <p>Visualisez la trajectoire exacte du soleil en 3D et l'ombre des bâtiments autour de votre position GPS en temps réel.</p>
+    <button id="start-btn">ACTIVER LE COMPAS SOLAIRE</button>
   </div>
 
+  <!-- HUD Supérieur -->
   <div id="hud-top">
     <div class="glass-panel" style="flex:1;">
-      <div class="hud-title">Position & Télémétrie</div>
-      <div class="hud-value" id="gps-coords">Acquisition GPS...</div>
-      <div class="hud-sub" id="sky-status">Scan espace aérien (rayon 70 km)</div>
+      <div class="hud-title">Position & Exposition</div>
+      <div class="hud-value" id="gps-coords">Localisation en cours...</div>
+      <div class="hud-sub" id="exposure-status">Calcul de l'ensoleillement...</div>
     </div>
-    <div class="glass-panel counter-box">
-      <div class="counter-num" id="plane-count">0</div>
-      <div class="counter-lbl">Vols 3D</div>
+    <div class="glass-panel solar-badge">
+      <div class="solar-elev" id="sun-alt-val">--°</div>
+      <div class="solar-lbl">Hauteur Soleil</div>
     </div>
   </div>
 
-  <div id="compass-bar">CAP 000° N • PITCH 62°</div>
+  <div id="compass-bar">CAMÉRA 000° N • SOLEIL 180° S</div>
 
+  <!-- Boutons rapides -->
   <div id="controls">
     <button id="sensor-btn" class="ctrl-btn active">Boussole : ON</button>
-    <button id="view-btn" class="ctrl-btn">Vue : Sol 3D</button>
+    <button id="now-btn" class="ctrl-btn">Heure Réelle</button>
     <button id="recenter-btn" class="ctrl-btn">Centrer</button>
   </div>
 
-  <div id="telemetry-card" class="glass-panel">
-    <div class="tele-header">
+  <!-- Panneau de simulation horaire -->
+  <div id="time-panel" class="glass-panel">
+    <div class="time-header">
       <div>
-        <span class="tele-callsign" id="tele-callsign">AFR7702</span>
-        <span style="font-size:0.75rem; color:#94a3b8; margin-left:8px;" id="tele-country">France</span>
+        <span style="font-size:0.72rem; color:#94a3b8; text-transform:uppercase; font-weight:700;">Simulation Horaire</span><br/>
+        <span class="time-display" id="time-label">12:00</span>
       </div>
-      <button class="tele-close" id="tele-close">✕</button>
+      <div class="season-group">
+        <button class="season-btn active" data-season="today">Actuel</button>
+        <button class="season-btn" data-season="summer">Été</button>
+        <button class="season-btn" data-season="winter">Hiver</button>
+      </div>
     </div>
-    <div class="tele-grid">
-      <div class="tele-item">
-        <div class="tele-item-lbl">Altitude</div>
-        <div class="tele-item-val" id="tele-alt">1 600 m</div>
-      </div>
-      <div class="tele-item">
-        <div class="tele-item-lbl">Vitesse</div>
-        <div class="tele-item-val" id="tele-speed">684 km/h</div>
-      </div>
-      <div class="tele-item">
-        <div class="tele-item-lbl">Distance</div>
-        <div class="tele-item-val" id="tele-dist">2.4 km</div>
-      </div>
+
+    <input type="range" id="hour-slider" min="5" max="22" step="0.1" value="12" />
+
+    <div class="sun-times-row">
+      <span id="sunrise-lbl">Lever : --:--</span>
+      <span id="solar-noon-lbl">Zénith : --:--</span>
+      <span id="sunset-lbl">Coucher : --:--</span>
     </div>
   </div>
 
-  <div id="labels-layer" style="position:fixed; inset:0; pointer-events:none; overflow:hidden; z-index:10;"></div>
   <div id="map"></div>
 
   <script>
-    let userLat = 43.7102;
-    let userLon = 7.2620;
+    let userLat = 43.6169;
+    let userLon = 7.0717;
     let sensorEnabled = true;
-    let highAltitudeView = false;
     let map;
-    let planesData = new Map();
-    let selectedIcao = null;
-    let lastFrameTime = performance.now();
-
-    function haversineKm(lat1, lon1, lat2, lon2) {
-      const R = 6371;
-      const dLat = (lat2 - lat1) * Math.PI / 180;
-      const dLon = (lon2 - lon1) * Math.PI / 180;
-      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    }
+    let selectedSeason = 'today';
+    let currentHour = new Date().getHours() + new Date().getMinutes() / 60;
+    let sunState = { azimuthRad: 0, altitudeRad: 0.5, azimuthDeg: 180, altitudeDeg: 30 };
+    let arcPoints = [];
 
     function getCardinal(deg) {
       const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-      return dirs[Math.round(deg / 45) % 8];
+      return dirs[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
     }
 
-    function createAircraftMesh(isSelected = false) {
-      const group = new THREE.Group();
-
-      const bodyMat = new THREE.MeshStandardMaterial({
-        color: isSelected ? 0xf59e0b : 0xffffff,
-        metalness: 0.4,
-        roughness: 0.2,
-        emissive: isSelected ? 0xd97706 : 0x38bdf8,
-        emissiveIntensity: 0.55
-      });
-
-      const wingMat = new THREE.MeshStandardMaterial({
-        color: isSelected ? 0xfbbf24 : 0xe2e8f0,
-        metalness: 0.5,
-        roughness: 0.25,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.25
-      });
-
-      const fuselageGeo = new THREE.CylinderGeometry(0.22, 0.16, 2.6, 16);
-      fuselageGeo.rotateX(Math.PI / 2);
-      group.add(new THREE.Mesh(fuselageGeo, bodyMat));
-
-      const noseGeo = new THREE.ConeGeometry(0.22, 0.55, 16);
-      noseGeo.rotateX(Math.PI / 2);
-      const nose = new THREE.Mesh(noseGeo, bodyMat);
-      nose.position.z = 1.55;
-      group.add(nose);
-
-      const wingShape = new THREE.Shape();
-      wingShape.moveTo(0, 0.35);
-      wingShape.lineTo(1.8, -0.5);
-      wingShape.lineTo(1.8, -0.75);
-      wingShape.lineTo(0, -0.15);
-      wingShape.lineTo(-1.8, -0.75);
-      wingShape.lineTo(-1.8, -0.5);
-      wingShape.closePath();
-
-      const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.06, bevelEnabled: false });
-      wingGeo.rotateX(Math.PI / 2);
-      const wings = new THREE.Mesh(wingGeo, wingMat);
-      wings.position.y = 0.03;
-      group.add(wings);
-
-      const tailGeo = new THREE.BoxGeometry(0.06, 0.7, 0.45);
-      const tail = new THREE.Mesh(tailGeo, new THREE.MeshBasicMaterial({ color: 0x0ea5e9 }));
-      tail.position.set(0, 0.35, -1.1);
-      tail.rotation.x = -0.35;
-      group.add(tail);
-
-      const portLight = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0xef4444 }));
-      portLight.position.set(-1.78, 0.03, -0.62);
-      group.add(portLight);
-
-      const stbdLight = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
-      stbdLight.position.set(1.78, 0.03, -0.62);
-      group.add(stbdLight);
-
-      const beamGeo = new THREE.CylinderGeometry(0.04, 0.04, 1, 8);
-      beamGeo.translate(0, -0.5, 0);
-      const beamMat = new THREE.MeshBasicMaterial({
-        color: isSelected ? 0xf59e0b : 0x38bdf8,
-        transparent: true,
-        opacity: 0.65
-      });
-      const beam = new THREE.Mesh(beamGeo, beamMat);
-      beam.name = 'altitudeBeam';
-      group.add(beam);
-
-      const ringGeo = new THREE.RingGeometry(0.45, 0.75, 24);
-      ringGeo.rotateX(-Math.PI / 2);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: isSelected ? 0xf59e0b : 0x38bdf8,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.85
-      });
-      const groundRing = new THREE.Mesh(ringGeo, ringMat);
-      groundRing.name = 'groundRing';
-      group.add(groundRing);
-
-      return group;
+    function formatTime(dateObj) {
+      if (!dateObj || isNaN(dateObj.getTime())) return '--:--';
+      return dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
     }
 
-    const custom3DLayer = {
-      id: 'threejs-aircraft-layer',
+    function getSimulatedDate() {
+      const d = new Date();
+      if (selectedSeason === 'summer') {
+        d.setMonth(5, 21); // 21 juin
+      } else if (selectedSeason === 'winter') {
+        d.setMonth(11, 21); // 21 décembre
+      }
+      const hours = Math.floor(currentHour);
+      const minutes = Math.round((currentHour - hours) * 60);
+      d.setHours(hours, minutes, 0, 0);
+      return d;
+    }
+
+    // 1. Calcul astronomique exact (Azimut, Élévation, Arc de la journée)
+    function updateSolarCalculations() {
+      const simDate = getSimulatedDate();
+      const pos = SunCalc.getPosition(simDate, userLat, userLon);
+      const times = SunCalc.getTimes(simDate, userLat, userLon);
+
+      // SunCalc retourne l'azimut depuis le Sud (0 = Sud, PI/2 = Ouest). On convertit en Nord = 0°
+      const azimuthDeg = ((pos.azimuth * 180 / Math.PI) + 180 + 360) % 360;
+      const altitudeDeg = pos.altitude * 180 / Math.PI;
+
+      sunState = {
+        azimuthRad: azimuthDeg * Math.PI / 180,
+        altitudeRad: pos.altitude,
+        azimuthDeg,
+        altitudeDeg
+      };
+
+      // Mise à jour interface texte
+      const h = Math.floor(currentHour);
+      const m = String(Math.floor((currentHour - h) * 60)).padStart(2, '0');
+      document.getElementById('time-label').innerText = `${String(h).padStart(2, '0')}:${m}`;
+      document.getElementById('sun-alt-val').innerText = `${Math.round(altitudeDeg)}°`;
+      document.getElementById('sunrise-lbl').innerText = `Lever : ${formatTime(times.sunrise)}`;
+      document.getElementById('solar-noon-lbl').innerText = `Zénith : ${formatTime(times.solarNoon)}`;
+      document.getElementById('sunset-lbl').innerText = `Coucher : ${formatTime(times.sunset)}`;
+
+      let statusTxt = "Soleil sous l'horizon (Nuit)";
+      if (altitudeDeg > 40) statusTxt = "Ensoleillement maximal • Zénith haut";
+      else if (altitudeDeg > 15) statusTxt = "Lumière directe idéale • Ombres moyennes";
+      else if (altitudeDeg > 0) statusTxt = "Heure dorée • Ombres très longues";
+      document.getElementById('exposure-status').innerText = statusTxt;
+
+      // Calcul des points de l'arc solaire de 05h à 22h
+      arcPoints = [];
+      for (let hr = 5; hr <= 22; hr += 0.5) {
+        const stepDate = new Date(simDate);
+        stepDate.setHours(Math.floor(hr), (hr % 1) * 60, 0, 0);
+        const p = SunCalc.getPosition(stepDate, userLat, userLon);
+        if (p.altitude > -0.05) {
+          const az = ((p.azimuth * 180 / Math.PI) + 180 + 360) % 360;
+          arcPoints.push({ azRad: az * Math.PI / 180, altRad: Math.max(p.altitude, 0) });
+        }
+      }
+
+      // Mise à jour de l'éclairage dynamique des bâtiments 3D MapLibre
+      if (map && map.isStyleLoaded()) {
+        const polarAngle = Math.max(10, Math.min(85, 90 - altitudeDeg));
+        const lightColor = altitudeDeg < 0 ? '#1e293b' : (altitudeDeg < 15 ? '#fdba74' : '#ffffff');
+        const lightIntensity = altitudeDeg < 0 ? 0.15 : (altitudeDeg < 15 ? 0.65 : 0.85);
+        map.setLight({
+          anchor: 'map',
+          color: lightColor,
+          intensity: lightIntensity,
+          position: [1.5, azimuthDeg, polarAngle]
+        });
+      }
+    }
+
+    // 2. Scène Three.js : Dôme solaire, Arc de trajectoire, Sphère Soleil et Rayon vers l'utilisateur
+    const solar3DLayer = {
+      id: 'solar-dome-3d',
       type: 'custom',
       renderingMode: '3d',
 
@@ -311,12 +296,59 @@
         this.camera = new THREE.Camera();
         this.scene = new THREE.Scene();
 
-        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.8);
-        this.scene.add(hemiLight);
+        // Anneau boussole au sol autour de l'utilisateur
+        const compassGeo = new THREE.RingGeometry(0.95, 1.0, 64);
+        compassGeo.rotateX(-Math.PI / 2);
+        const compassMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.45
+        });
+        this.compassRing = new THREE.Mesh(compassGeo, compassMat);
+        this.scene.add(this.compassRing);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 2.5);
-        dirLight.position.set(50, 100, 70);
-        this.scene.add(dirLight);
+        // Point central (Position GPS de l'utilisateur)
+        const userGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 16);
+        const userMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        this.userPin = new THREE.Mesh(userGeo, userMat);
+        this.scene.add(this.userPin);
+
+        // Sphère Soleil 3D
+        const sunGeo = new THREE.SphereGeometry(0.14, 24, 24);
+        const sunMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+        this.sunMesh = new THREE.Mesh(sunGeo, sunMat);
+        this.scene.add(this.sunMesh);
+
+        // Halo externe du Soleil
+        const haloGeo = new THREE.SphereGeometry(0.24, 24, 24);
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: 0xf59e0b,
+          transparent: true,
+          opacity: 0.4
+        });
+        this.sunHalo = new THREE.Mesh(haloGeo, haloMat);
+        this.sunMesh.add(this.sunHalo);
+
+        // Rayon solaire reliant le Soleil à ta position GPS
+        const rayGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0, 1, 0)
+        ]);
+        const rayMat = new THREE.LineBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.85
+        });
+        this.sunRay = new THREE.Line(rayGeo, rayMat);
+        this.scene.add(this.sunRay);
+
+        // Ligne d'arc de la trajectoire solaire de la journée
+        this.arcLine = new THREE.Line(
+          new THREE.BufferGeometry(),
+          new THREE.LineBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.65 })
+        );
+        this.scene.add(this.arcLine);
 
         this.renderer = new THREE.WebGLRenderer({
           canvas: map.getCanvas(),
@@ -324,184 +356,103 @@
           antialias: true
         });
         this.renderer.autoClear = false;
-        this.aircraftMeshes = new Map();
       },
 
       render: function (gl, matrix) {
-        const now = performance.now();
-        const dt = (now - lastFrameTime) / 1000;
-        lastFrameTime = now;
-
         const m = new THREE.Matrix4().fromArray(matrix);
         this.camera.projectionMatrix = m;
 
-        planesData.forEach((plane, icao) => {
-          const speedDegPerSec = (plane.velocity / 111320);
-          const rad = (plane.track * Math.PI) / 180;
-          plane.lat += Math.cos(rad) * speedDegPerSec * dt;
-          plane.lon += (Math.sin(rad) * speedDegPerSec * dt) / Math.cos((plane.lat * Math.PI) / 180);
+        const mercator = maplibregl.MercatorCoordinate.fromLngLat([userLon, userLat], 0);
+        const meterScale = mercator.meterInMercatorUnits();
+        const domeRadiusMeters = 450; // Rayon du dôme solaire : 450m autour de toi
 
-          let mesh = this.aircraftMeshes.get(icao);
-          const isSelected = (icao === selectedIcao);
+        // Positionnement du dôme sur les coordonnées GPS de l'utilisateur
+        const baseMatrix = new THREE.Matrix4()
+          .makeTranslation(mercator.x, mercator.y, mercator.z)
+          .scale(new THREE.Vector3(meterScale * domeRadiusMeters, -meterScale * domeRadiusMeters, meterScale * domeRadiusMeters))
+          .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
 
-          if (!mesh || mesh.userData.selected !== isSelected) {
-            if (mesh) this.scene.remove(mesh);
-            mesh = createAircraftMesh(isSelected);
-            mesh.userData.selected = isSelected;
-            this.scene.add(mesh);
-            this.aircraftMeshes.set(icao, mesh);
-          }
+        this.camera.projectionMatrix = m.multiply(baseMatrix);
 
-          const altMeters = Math.max(plane.alt || 1500, 600);
-          const mercator = maplibregl.MercatorCoordinate.fromLngLat([plane.lon, plane.lat], altMeters);
-          const groundMercator = maplibregl.MercatorCoordinate.fromLngLat([plane.lon, plane.lat], 0);
-          const scale = mercator.meterInMercatorUnits();
+        // Calcul de la position 3D du soleil sur la sphère céleste (rayon = 1)
+        const alt = Math.max(sunState.altitudeRad, -0.08);
+        const az = sunState.azimuthRad;
+        const rHoriz = Math.cos(alt);
+        const sx = rHoriz * Math.sin(az);
+        const sy = Math.sin(alt);
+        const sz = -rHoriz * Math.cos(az);
 
-          mesh.position.set(mercator.x, mercator.y, mercator.z);
+        this.sunMesh.position.set(sx, sy, sz);
+        this.sunMesh.visible = sunState.altitudeDeg > -5;
 
-          const visualScale = scale * 950;
-          mesh.scale.set(visualScale, -visualScale, visualScale);
+        // Mise à jour du rayon lumineux Soleil -> Utilisateur
+        this.sunRay.geometry.setFromPoints([
+          new THREE.Vector3(0, 0.02, 0),
+          new THREE.Vector3(sx, sy, sz)
+        ]);
+        this.sunRay.visible = sunState.altitudeDeg > 0;
 
-          mesh.rotation.set(Math.PI / 2, 0, 0);
-          mesh.rotateY((-plane.track * Math.PI) / 180);
-
-          const heightInUnits = (groundMercator.z - mercator.z) / visualScale;
-          const beam = mesh.getObjectByName('altitudeBeam');
-          const ring = mesh.getObjectByName('groundRing');
-          if (beam && ring) {
-            beam.scale.y = Math.abs(heightInUnits);
-            ring.position.y = -Math.abs(heightInUnits);
-          }
-        });
-
-        this.aircraftMeshes.forEach((mesh, icao) => {
-          if (!planesData.has(icao)) {
-            this.scene.remove(mesh);
-            this.aircraftMeshes.delete(icao);
-          }
-        });
+        // Mise à jour de l'arc de trajectoire de la journée
+        if (arcPoints.length > 1) {
+          const pts = arcPoints.map((pt) => {
+            const rh = Math.cos(pt.altRad);
+            return new THREE.Vector3(rh * Math.sin(pt.azRad), Math.sin(pt.altRad), -rh * Math.cos(pt.azRad));
+          });
+          this.arcLine.geometry.dispose();
+          this.arcLine.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+        }
 
         this.renderer.resetState();
         this.renderer.render(this.scene, this.camera);
         map.triggerRepaint();
-        update2DLabels();
       }
     };
 
-    function update2DLabels() {
-      const container = document.getElementById('labels-layer');
-      const activeTags = new Set();
-
-      planesData.forEach((plane, icao) => {
-        const projected = map.project([plane.lon, plane.lat]);
-        const pitchRad = (map.getPitch() * Math.PI) / 180;
-        const altitudeOffset = (plane.alt / 95) * Math.sin(pitchRad);
-
-        let tag = document.getElementById(`tag-${icao}`);
-        if (!tag) {
-          tag = document.createElement('div');
-          tag.id = `tag-${icao}`;
-          tag.className = 'sky-tag';
-          tag.onclick = () => selectPlane(icao);
-          container.appendChild(tag);
-        }
-
-        tag.className = `sky-tag ${icao === selectedIcao ? 'selected' : ''}`;
-        tag.style.left = `${projected.x}px`;
-        tag.style.top = `${projected.y - altitudeOffset}px`;
-        tag.innerHTML = `✈️ ${plane.callsign} <span>• ${Math.round(plane.alt)}m</span>`;
-        activeTags.add(`tag-${icao}`);
-      });
-
-      Array.from(container.children).forEach((el) => {
-        if (!activeTags.has(el.id)) el.remove();
-      });
-    }
-
-    function selectPlane(icao) {
-      selectedIcao = icao;
-      const p = planesData.get(icao);
-      if (!p) return;
-
-      const dist = haversineKm(userLat, userLon, p.lat, p.lon);
-      document.getElementById('tele-callsign').innerText = p.callsign;
-      document.getElementById('tele-country').innerText = p.country || 'Vol en direct';
-      document.getElementById('tele-alt').innerText = `${Math.round(p.alt).toLocaleString('fr-FR')} m`;
-      document.getElementById('tele-speed').innerText = `${Math.round(p.velocity * 3.6)} km/h`;
-      document.getElementById('tele-dist').innerText = `${dist.toFixed(1)} km`;
-      document.getElementById('telemetry-card').style.display = 'flex';
-
-      map.flyTo({ center: [p.lon, p.lat], zoom: 11.5, pitch: 65 });
-    }
-
+    // 3. Initialisation de la carte 3D avec bâtiments en relief (OpenFreeMap)
     function initMap() {
       map = new maplibregl.Map({
         container: 'map',
-        style: {
-          version: 8,
-          sources: {
-            satellite: {
-              type: 'raster',
-              tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-              tileSize: 256
-            },
-            terrainSource: {
-              type: 'raster-dem',
-              tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
-              encoding: 'terrarium',
-              tileSize: 256
-            }
-          },
-          layers: [
-            { id: 'satellite-layer', type: 'raster', source: 'satellite' }
-          ],
-          terrain: { source: 'terrainSource', exaggeration: 1.3 },
-          sky: {
-            'sky-color': '#0b192c',
-            'sky-horizon-blend': 0.5,
-            'horizon-color': '#1e3a5f',
-            'horizon-fog-blend': 0.8,
-            'fog-color': '#0f172a',
-            'fog-ground-blend': 0.2
-          }
-        },
+        style: 'https://tiles.openfreemap.org/styles/liberty',
         center: [userLon, userLat],
-        zoom: 10.2,
-        pitch: 62,
+        zoom: 15.8,
+        pitch: 65,
         bearing: 0,
         maxPitch: 85,
         antialias: true
       });
 
       map.on('load', () => {
-        map.addLayer(custom3DLayer);
+        map.addLayer(solar3DLayer);
+        updateSolarCalculations();
       });
     }
 
+    // 4. Géolocalisation GPS
     function startGPS() {
       if (!navigator.geolocation) return;
-      let firstLock = true;
+      let firstFix = true;
 
       navigator.geolocation.watchPosition(
         (pos) => {
           userLat = pos.coords.latitude;
           userLon = pos.coords.longitude;
-          document.getElementById('gps-coords').innerText = `${userLat.toFixed(4)}° N, ${userLon.toFixed(4)}° E`;
+          document.getElementById('gps-coords').innerText = `${userLat.toFixed(5)}°, ${userLon.toFixed(5)}°`;
+          updateSolarCalculations();
 
-          if (firstLock) {
-            firstLock = false;
-            map.flyTo({ center: [userLon, userLat], zoom: 10.2, pitch: 62 });
-            fetchAircrafts();
+          if (firstFix) {
+            firstFix = false;
+            map.flyTo({ center: [userLon, userLat], zoom: 16, pitch: 65 });
           }
         },
         () => {
-          document.getElementById('gps-coords').innerText = `43.7102° N, 7.2620° E (Nice)`;
-          fetchAircrafts();
+          document.getElementById('gps-coords').innerText = `${userLat.toFixed(4)}°, ${userLon.toFixed(4)}° (GPS par défaut)`;
+          updateSolarCalculations();
         },
         { enableHighAccuracy: true }
       );
     }
 
+    // 5. Capteurs d'orientation smartphone
     function onDeviceOrientation(e) {
       if (!sensorEnabled || !map) return;
 
@@ -512,11 +463,11 @@
         heading = (360 - e.alpha) % 360;
       }
 
-      const rawBeta = e.beta !== null ? e.beta : 62;
-      const pitch = Math.min(Math.max(rawBeta, 25), 82);
+      const rawBeta = e.beta !== null ? e.beta : 65;
+      const pitch = Math.min(Math.max(rawBeta, 20), 82);
 
       document.getElementById('compass-bar').innerText =
-        `CAP ${String(Math.round(heading)).padStart(3, '0')}° ${getCardinal(heading)} • PITCH ${Math.round(pitch)}°`;
+        `CAMÉRA ${String(Math.round(heading)).padStart(3, '0')}° ${getCardinal(heading)} • SOLEIL ${Math.round(sunState.azimuthDeg)}° ${getCardinal(sunState.azimuthDeg)}`;
 
       map.jumpTo({ bearing: heading, pitch: pitch });
     }
@@ -531,76 +482,38 @@
       }
     }
 
-    async function fetchAircrafts() {
-      const radiusNm = 45;
-      const url = `https://api.airplanes.live/v2/point/${userLat.toFixed(4)}/${userLon.toFixed(4)}/${radiusNm}`;
-
-      try {
-        const response = await fetch(url);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json();
-        const aircraftList = data.ac || [];
-
-        const currentIds = new Set();
-        aircraftList.forEach((ac) => {
-          if (ac.lat === undefined || ac.lon === undefined || ac.alt_baro === "ground") return;
-          const icao = ac.hex;
-          currentIds.add(icao);
-
-          const altMeters = typeof ac.alt_baro === "number" ? ac.alt_baro * 0.3048 : 1800;
-          const speedMs = typeof ac.gs === "number" ? ac.gs * 0.514444 : 210;
-
-          planesData.set(icao, {
-            callsign: (ac.flight || ac.r || icao).trim(),
-            country: ac.t || "Vol ADS-B Live",
-            lon: ac.lon,
-            lat: ac.lat,
-            alt: Math.max(altMeters, 600),
-            velocity: speedMs,
-            track: ac.track || 0
-          });
-        });
-
-        planesData.forEach((_, key) => {
-          if (!currentIds.has(key)) planesData.delete(key);
-        });
-
-        document.getElementById('plane-count').innerText = planesData.size;
-        document.getElementById('sky-status').innerText = `Trafic réel en direct (${planesData.size} vols)`;
-        if (selectedIcao && planesData.has(selectedIcao)) selectPlane(selectedIcao);
-
-      } catch (err) {
-        document.getElementById('sky-status').innerText = "Simulation 3D active (touchez un vol)";
-        const demoPlanes = [
-          { id: 'DEMO1', callsign: 'AFR7702', dLat: 0.022, dLon: 0.015, alt: 1600, vel: 190, track: 220 },
-          { id: 'DEMO2', callsign: 'EZY4518', dLat: 0.018, dLon: -0.020, alt: 2400, vel: 215, track: 130 },
-          { id: 'DEMO3', callsign: 'RYR8821', dLat: -0.015, dLon: 0.024, alt: 3100, vel: 240, track: 315 }
-        ];
-        demoPlanes.forEach((d) => {
-          if (!planesData.has(d.id)) {
-            planesData.set(d.id, {
-              callsign: d.callsign,
-              country: 'Vol Démonstration 3D',
-              lat: userLat + d.dLat,
-              lon: userLon + d.dLon,
-              alt: d.alt,
-              velocity: d.vel,
-              track: d.track
-            });
-          }
-        });
-        document.getElementById('plane-count').innerText = planesData.size;
-      }
-    }
-
+    // Événements UI
+    document.getElementById('hour-slider').value = currentHour;
     initMap();
+    updateSolarCalculations();
 
     document.getElementById('start-btn').addEventListener('click', async () => {
       document.getElementById('start-overlay').style.display = 'none';
       await enableSensors();
       startGPS();
-      fetchAircrafts();
-      setInterval(fetchAircrafts, 10000);
+    });
+
+    document.getElementById('hour-slider').addEventListener('input', (e) => {
+      currentHour = parseFloat(e.target.value);
+      updateSolarCalculations();
+    });
+
+    document.querySelectorAll('.season-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        document.querySelectorAll('.season-btn').forEach(b => b.classList.remove('active'));
+        e.target.classList.add('active');
+        selectedSeason = e.target.dataset.season;
+        updateSolarCalculations();
+      });
+    });
+
+    document.getElementById('now-btn').addEventListener('click', () => {
+      const now = new Date();
+      currentHour = now.getHours() + now.getMinutes() / 60;
+      document.getElementById('hour-slider').value = currentHour;
+      selectedSeason = 'today';
+      document.querySelectorAll('.season-btn').forEach(b => b.classList.toggle('active', b.dataset.season === 'today'));
+      updateSolarCalculations();
     });
 
     document.getElementById('sensor-btn').addEventListener('click', (e) => {
@@ -609,22 +522,8 @@
       e.target.classList.toggle('active', sensorEnabled);
     });
 
-    document.getElementById('view-btn').addEventListener('click', (e) => {
-      highAltitudeView = !highAltitudeView;
-      e.target.innerText = highAltitudeView ? 'Vue : Satellite' : 'Vue : Sol 3D';
-      map.flyTo({
-        zoom: highAltitudeView ? 9.2 : 10.8,
-        pitch: highAltitudeView ? 45 : 68
-      });
-    });
-
     document.getElementById('recenter-btn').addEventListener('click', () => {
-      map.flyTo({ center: [userLon, userLat], zoom: 10.2, pitch: 62 });
-    });
-
-    document.getElementById('tele-close').addEventListener('click', () => {
-      selectedIcao = null;
-      document.getElementById('telemetry-card').style.display = 'none';
+      map.flyTo({ center: [userLon, userLat], zoom: 16, pitch: 65 });
     });
   </script>
 </body>
